@@ -56,15 +56,16 @@ function md(text) {
   }
   flush(); return d;
 }
+const flat = s => s.replace(/\s+/g, ' ').trim().slice(0, 3000);
 function draw(items, into) {
   let g = into === $('msgs') ? group : null;
   for (const x of items) {
     if (x.k === 'act') { if (!g) { g = el('details'); g.append(el('summary')); g.n = 0; into.append(g); } g.append(el('div', '', x.text)); g.firstChild.textContent = ++g.n === 1 ? x.text.slice(0, 70) : g.n + ' steps · ' + x.text.slice(0, 50); continue; }
     g = null;
-    if (x.k === 'me') { if (x.mid) { const p = pend.find(p => p.mid === x.mid); if (p) { p.node.remove(); p.sub.remove(); pend = pend.filter(q => q !== p); saveP(); } } into.append(el('div', 'me', x.text)); }
+    if (x.k === 'me') { { const p = pend.find(p => p.mid === x.mid) || (into === $('msgs') && !x.mid && pend.find(p => p.chat === S.chat && p.text && flat(x.text).startsWith(flat(p.text)))); if (p) { p.node.remove(); p.sub.remove(); pend = pend.filter(q => q !== p); saveP(); } } into.append(el('div', 'me', x.text)); }
     else if (x.k === 'ai') into.append(md(x.text));
     else if (x.k === 'note') { const d = el('details'); d.append(el('summary', '', 'Message from ' + x.from), el('div', '', x.text)); into.append(d); }
-    else if (x.k === 'ask') { const d = el('div', 'ask'); d.append(el('b', '', x.text)); if (x.pc) { for (const o of x.options) d.append(el('div', '', '• ' + o)); d.append(el('small', '', 'This one has to be answered at the PC.')); } into.append(d); }
+    else if (x.k === 'ask') { const d = el('div', 'ask'); d.append(el('b', '', x.text)); for (const o of x.options) d.append(el('div', '', '• ' + o)); into.append(d); }
   }
   if (into === $('msgs')) group = g;
 }
@@ -75,40 +76,53 @@ const saveP = () => store.set('pc-pend', JSON.stringify(pend.map(({ mid, chat, t
 function showP(p) { p.node = el('div', 'me', p.text + (p.n ? (p.text ? '\n' : '') + `[${p.n} picture${p.n > 1 ? 's' : ''}]` : '')); p.sub = el('div', 'sub', p.state || 'Sending…'); $('msgs').append(p.node, p.sub); group = null; }
 function header() {
   const c = S.chats.find(c => c.id === S.chat); if (!c) return; $('title').textContent = c.title;
-  say(c.live ? (S.busy ? 'Connected · working' : 'Connected · ready') : S.busy ? 'Working · reads messages after this turn' : 'Asleep · reads messages once it runs again', c.live || S.busy ? 'ok' : ''); $('busy').hidden = !S.busy;
+  say(S.busy ? 'Connected · working' : 'Connected · ready', 'ok'); $('busy').hidden = !S.busy;
 }
+function choices(a) {   // the buttons the chat waits on, as the app shows them
+  const box = $('ask'), key = JSON.stringify([a.choices, a.words]); if (box.key === key) return; box.key = key; box.textContent = ''; box.hidden = !a.choices?.length; if (box.hidden) return;
+  for (const w of (a.words || []).slice(-3)) box.append(el('p', '', w));
+  for (const n of a.choices) { const b = el('button', '', n); b.onclick = async () => { for (const x of box.querySelectorAll('button')) x.disabled = true; b.textContent = n + ' …'; let r; try { r = await call('press', { chat: S.chat, name: n }, null, 90000); } catch { r = { error: 'No answer from the PC. Check the chat before trying again.' }; } box.key = ''; if (r.error) { box.append(el('p', '', r.error)); for (const x of box.querySelectorAll('button')) x.disabled = false; b.textContent = n; } else choices(r); }; box.append(b); }
+}
+$('stop').onclick = async () => { const b = $('stop'); b.disabled = true; b.textContent = 'Stopping…'; try { await call('press', { chat: S.chat, name: 'Stop' }, null, 90000); } catch {} b.disabled = false; b.textContent = 'Stop'; };
+function fresh() { run++; abort?.abort(); S = { ...S, chat: 'new', off: null, sig: '', busy: false }; $('msgs').textContent = ''; group = null; choices({}); $('older').hidden = true; $('busy').hidden = true; $('sheet').hidden = true; $('title').textContent = 'New chat'; say('Starts in the folder the app used last'); T.focus(); }
 async function loop() {
+  if (S.chat === 'new') return;
   const me = ++run; abort?.abort(); let fails = 0;
   while (me === run) {
     abort = new AbortController();
     try {
-      const a = await call('poll', { chat: S.chat, off: S.off, sig: S.sig, pend: pend.map(p => p.mid) }, abort.signal); if (me !== run) return; fails = 0;
+      const a = await call('poll', { chat: S.chat, off: S.off, sig: S.sig, busy: S.busy, see: !document.hidden, pend: pend.map(p => p.mid) }, abort.signal); if (me !== run) return; fails = 0;
       const stick = near() || a.fresh; S.chats = a.chats || []; S.sig = a.sig;
       if (a.fresh) { $('msgs').textContent = ''; group = null; S.chat = a.chat; S.from = a.from; $('older').hidden = !a.from; }
       S.off = a.off; if (a.busy != null) S.busy = a.busy; draw(a.items || [], $('msgs'));
       if (a.fresh) for (const p of pend.filter(p => p.chat === S.chat)) showP(p);
       for (const m of a.took || []) { const p = pend.find(p => p.mid === m); if (p?.sub) { p.state = 'Delivered'; p.sub.textContent = p.state; } }
-      header(); if (stick) bottom();
+      choices(a); header(); if (stick) bottom();
     } catch (e) {
       if (me !== run) return; fails++; if (fails > 1) say(navigator.onLine === false ? 'Your phone is offline' : 'Can’t reach the PC, trying again…', 'bad');
       try { await find(); } catch {} await new Promise(r => setTimeout(r, Math.min(1000 * fails, 8000)));
     }
   }
 }
-function open(id) { S = { ...S, chat: id, off: null, sig: '', from: 0, busy: false }; store.set('pc-chat', id); $('msgs').textContent = ''; group = null; $('sheet').hidden = true; say('Opening…'); loop(); }
+function open(id) { S = { ...S, chat: id, off: null, sig: '', from: 0, busy: false }; choices({}); store.set('pc-chat', id); $('msgs').textContent = ''; group = null; $('sheet').hidden = true; say('Opening…'); loop(); }
 $('older').onclick = async () => { const b = $('older'); b.disabled = true; try { const a = await call('older', { chat: S.chat, from: S.from }), f = el('div'), h = log.scrollHeight; f.style.display = 'contents'; draw(a.items, f); $('msgs').prepend(f); S.from = a.from; b.hidden = !a.from; log.scrollTop += log.scrollHeight - h; } catch {} b.disabled = false; };
 $('pick').onclick = () => {
-  const box = $('chats'); box.textContent = ''; const sec = (t, f) => { const l = S.chats.filter(f); if (!l.length) return; box.append(el('h4', '', t)); for (const c of l) { const b = el('button', c.id === S.chat ? 'on' : '', c.title); b.append(el('small', '', (c.live ? 'Ready · ' : 'Asleep · ') + ago(c.last))); b.onclick = () => open(c.id); box.append(b); } };
+  const box = $('chats'); box.textContent = ''; const sec = (t, f) => { const l = S.chats.filter(f); if (!l.length) return; box.append(el('h4', '', t)); for (const c of l) { const b = el('button', c.id === S.chat ? 'on' : '', c.title); b.append(el('small', '', ago(c.last))); b.onclick = () => open(c.id); box.append(b); } };
+  const n = el('button', 'new', '+ New chat'); n.onclick = fresh; box.append(n);
   sec('Pinned', c => c.group === 2); sec('Opened lately', c => c.group === 1); sec('Other chats', c => !c.group); $('sheet').hidden = false;
 };
 const ago = t => { const m = Math.round((Date.now() + skew - t) / 6e4); return m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; };
 $('sheet').onclick = e => { if (e.target === $('sheet')) $('sheet').hidden = true; };
 const T = $('text'), fit = () => { T.style.height = 'auto'; T.style.height = T.scrollHeight + 2 + 'px'; $('send').disabled = !T.value.trim() && !pics.length; }; T.oninput = () => { fit(); store.set('pc-draft', T.value); };
+async function begin(p) {   // a new chat is sent once: trying again could start two
+  p.sub.textContent = 'Starting the chat, about 15 seconds…'; let a; try { a = await call('start', { text: p.text, mid: p.mid, pics: p.pics }, null, 120000); } catch { a = { error: 'No answer from the PC. Look in the chat list before trying again.' }; }
+  pend = pend.filter(q => q !== p); saveP(); if (a.error) { p.sub.className = 'sub bad'; p.sub.textContent = a.error; T.value = T.value || p.text; fit(); } else if (a.chat) open(a.chat); else { p.sub.textContent = 'Started. It shows in the chat list shortly.'; loop(); }
+}
 async function push(p) {
-  for (let n = 0; ; n++) try { const a = await call('send', { chat: p.chat, mid: p.mid, text: p.text, pics: p.pics }, null, 60000); if (a.error) { p.state = a.error; p.sub.className = 'sub bad'; pend = pend.filter(q => q !== p); saveP(); } else { p.state = a.live ? 'Delivered' : 'On the PC, waiting for the chat’s next turn'; p.pics = null; if (a.live) S.busy = true, $('busy').hidden = false; } p.sub.textContent = p.state; return; }
+  for (let n = 0; ; n++) try { const a = await call('send', { chat: p.chat, mid: p.mid, text: p.text, pics: p.pics }, null, 120000); if (a.error) { p.state = a.error; p.sub.className = 'sub bad'; pend = pend.filter(q => q !== p); saveP(); } else { p.state = a.late ? 'On the PC. The app could not take it now; it goes in when the chat next runs' : 'Delivered'; p.pics = null; if (a.live) S.busy = true, $('busy').hidden = false; } p.sub.textContent = p.state; return; }
   catch { p.sub.textContent = 'Not sent yet, trying again…'; try { await find(); } catch {} await new Promise(r => setTimeout(r, Math.min(2000 * (n + 1), 10000))); }
 }
-$('send').onclick = () => { const text = T.value.trim(); if ((!text && !pics.length) || !S.chat) return; const p = { mid: crypto.randomUUID(), chat: S.chat, text, pics: pics.map(x => x.data), n: pics.length }; pend.push(p); saveP(); showP(p); bottom(); T.value = ''; store.set('pc-draft', ''); pics = []; $('pics').textContent = ''; fit(); push(p); };
+$('send').onclick = () => { const text = T.value.trim(); if ((!text && !pics.length) || !S.chat) return; const p = { mid: crypto.randomUUID(), chat: S.chat, text, pics: pics.map(x => x.data), n: pics.length }; pend.push(p); saveP(); showP(p); bottom(); T.value = ''; store.set('pc-draft', ''); pics = []; $('pics').textContent = ''; fit(); p.chat === 'new' ? begin(p) : push(p); };
 T.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('send').click(); });
 $('file').onchange = async e => { for (const f of [...e.target.files].slice(0, 4 - pics.length)) try { const b = await createImageBitmap(f), k = Math.min(1, 1600 / Math.max(b.width, b.height)), c = el('canvas'); c.width = b.width * k; c.height = b.height * k; c.getContext('2d').drawImage(b, 0, 0, c.width, c.height); const u = c.toDataURL('image/jpeg', .85); pics.push({ data: u.split(',')[1] }); const i = el('img'); i.src = u; i.alt = 'Picture to send'; $('pics').append(i); } catch {} e.target.value = ''; fit(); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden && box) loop(); else if (document.hidden) { run++; abort?.abort(); } }); addEventListener('online', () => box && loop());
