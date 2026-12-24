@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src https://ntfy.sh https://*.trycloudflare.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex"><meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="PC chat"><meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>PC chat</title><link rel="apple-touch-icon" href="icon.png"><link rel="icon" href="icon.png"><link rel="stylesheet" href="app.css"></head><body>
+<header><button id="pick" aria-haspopup="true"><span id="title">PC chat</span><svg width="12" height="8" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div id="state" role="status">Connecting…</div></header>
+<main id="log" aria-live="polite"><button id="older" hidden>Show earlier messages</button><div id="msgs"></div><div id="busy" hidden><i></i><i></i><i></i><span>Working</span></div></main>
+<button id="down" hidden aria-label="Go to the newest message">↓</button>
+<footer><div id="pics"></div><div class="row"><label id="addpic" aria-label="Add a picture">+<input id="file" type="file" accept="image/*" multiple></label><textarea id="text" rows="1" placeholder="Message" enterkeyhint="enter"></textarea><button id="send" aria-label="Send" disabled>↑</button></div></footer>
+<div id="sheet" hidden><div id="chats"></div></div>
+<script src="app.js"></script></body></html>
