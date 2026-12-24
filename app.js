@@ -75,7 +75,7 @@ const saveP = () => store.set('pc-pend', JSON.stringify(pend.map(({ mid, chat, t
 function showP(p) { p.node = el('div', 'me', p.text + (p.n ? (p.text ? '\n' : '') + `[${p.n} picture${p.n > 1 ? 's' : ''}]` : '')); p.sub = el('div', 'sub', p.state || 'Sending…'); $('msgs').append(p.node, p.sub); group = null; }
 function header() {
   const c = S.chats.find(c => c.id === S.chat); if (!c) return; $('title').textContent = c.title;
-  say(!c.live ? 'Connected · this chat is asleep, it gets messages at its next turn' : S.busy ? 'Connected · working' : 'Connected · ready', 'ok'); $('busy').hidden = !S.busy;
+  say(c.live ? (S.busy ? 'Connected · working' : 'Connected · ready') : S.busy ? 'Working · reads messages after this turn' : 'Asleep · reads messages once it runs again', c.live || S.busy ? 'ok' : ''); $('busy').hidden = !S.busy;
 }
 async function loop() {
   const me = ++run; abort?.abort(); let fails = 0;
