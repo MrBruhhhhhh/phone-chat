@@ -1,4 +1,5 @@
 'use strict';
+const REPO = 'MrBruhhhhhh/phone-chat';
 const $ = i => document.getElementById(i), enc = new TextEncoder(), dec = new TextDecoder();
 const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); }, un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
@@ -14,9 +15,12 @@ async function keys() {
 }
 const seal = async (o, aad) => { const iv = crypto.getRandomValues(new Uint8Array(12)), c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(aad) }, box, enc.encode(JSON.stringify(o)))), u = new Uint8Array(12 + c.length); u.set(iv); u.set(c, 12); return b64(u); };
 const unseal = async (s, aad) => { const u = un64(s); return JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.subarray(0, 12), additionalData: enc.encode(aad) }, box, u.subarray(12)))); };
-async function find() {   // the tunnel's address changes when the PC restarts; the PC leaves the newest one here, encrypted
-  const r = await fetch('https://ntfy.sh/' + topic + '/json?poll=1&since=12h', { cache: 'no-store' }); let best = null;
-  for (const l of (await r.text()).split('\n')) try { const m = JSON.parse(l); if (m.event !== 'message') continue; const w = await unseal(m.message, 'where'); if (/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(w.url) && (!best || w.t > best.t)) best = w; } catch {}
+const okUrl = u => /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(u);
+async function find() {   // the PC leaves its newest address, encrypted, in two places
+  const grab = async (u, o) => { const r = await fetch(u, { cache: 'no-store', signal: AbortSignal.timeout(12000), ...o }); return r.ok ? r.text() : ''; }; let best = null;
+  const take = async s => { try { const w = await unseal(s.trim(), 'where'); if (okUrl(w.url) && (!best || w.t > best.t)) best = w; } catch {} };
+  try { for (const l of (await grab('https://ntfy.sh/' + topic + '/json?poll=1&since=12h')).split('\n')) if (l) { const m = JSON.parse(l); if (m.event === 'message') await take(m.message); } } catch {}
+  if (!best || best.url === where) try { await take(await grab('https://api.github.com/repos/' + REPO + '/contents/where.txt?ref=where', { headers: { accept: 'application/vnd.github.raw' } })); } catch {}
   if (best) { where = best.url; store.set('pc-url', where); } return best;
 }
 async function call(op, args, signal, ms = 40000) {
