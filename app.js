@@ -79,9 +79,9 @@ function header() {
   say(S.busy ? 'Connected · working' : 'Connected · ready', 'ok'); $('busy').hidden = !S.busy;
 }
 function choices(a) {   // the buttons the chat waits on, as the app shows them
-  const box = $('ask'), key = JSON.stringify([a.choices, a.words]); if (box.key === key) return; box.key = key; box.textContent = ''; box.hidden = !a.choices?.length; if (box.hidden) return;
-  for (const w of (a.words || []).slice(-3)) box.append(el('p', '', w));
-  for (const n of a.choices) { const b = el('button', '', n); b.onclick = async () => { for (const x of box.querySelectorAll('button')) x.disabled = true; b.textContent = n + ' …'; let r; try { r = await call('press', { chat: S.chat, name: n }, null, 90000); } catch { r = { error: 'No answer from the PC. Check the chat before trying again.' }; } box.key = ''; if (r.error) { box.append(el('p', '', r.error)); for (const x of box.querySelectorAll('button')) x.disabled = false; b.textContent = n; } else choices(r); }; box.append(b); }
+  const box = $('ask'), key = JSON.stringify([a.choices, a.words]); if (box.key === key) return; box.key = key; box.textContent = ''; box.hidden = !a.choices?.length; document.body.classList.toggle('asking', !box.hidden); if (box.hidden) return;
+  for (const w of (a.words || []).slice(-4)) box.append(el('p', '', w));
+  for (const [i, n] of a.choices.entries()) { const [main, more] = (a.labels?.[i] || n).split('\n'), b = el('button'), t = el('span', '', main); b.append(t); if (more) b.append(el('small', '', more)); b.onclick = async () => { for (const x of box.querySelectorAll('button')) x.disabled = true; t.textContent = main + ' …'; let r; try { r = await call('press', { chat: S.chat, name: n }, null, 90000); } catch { r = { error: 'No answer from the PC. Check the chat before trying again.' }; } box.key = ''; if (r.error) { box.append(el('p', '', r.error)); for (const x of box.querySelectorAll('button')) x.disabled = false; t.textContent = main; } else choices(r); }; box.append(b); }
 }
 $('stop').onclick = async () => { const b = $('stop'); b.disabled = true; b.textContent = 'Stopping…'; try { await call('press', { chat: S.chat, name: 'Stop' }, null, 90000); } catch {} b.disabled = false; b.textContent = 'Stop'; };
 function fresh() { run++; abort?.abort(); S = { ...S, chat: 'new', off: null, sig: '', busy: false }; $('msgs').textContent = ''; group = null; choices({}); $('older').hidden = true; $('busy').hidden = true; $('sheet').hidden = true; $('title').textContent = 'New chat'; say('Starts in the folder the app used last'); T.focus(); }
