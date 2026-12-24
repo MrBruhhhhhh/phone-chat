@@ -60,6 +60,7 @@ const flat = s => s.replace(/\s+/g, ' ').trim().slice(0, 3000);
 function draw(items, into) {
   let g = into === $('msgs') ? group : null;
   for (const x of items) {
+    if (into === $('msgs')) S.ask = x.k === 'ask' && x.one ? { choices: x.options, labels: x.options.map((o, i) => o + (x.more?.[i] ? '\n' + x.more[i] : '')), words: [x.text] } : null;   // a plain question shows its buttons at once
     if (x.k === 'act') { if (!g) { g = el('details'); g.append(el('summary')); g.n = 0; into.append(g); } g.append(el('div', '', x.text)); g.firstChild.textContent = ++g.n === 1 ? x.text.slice(0, 70) : g.n + ' steps · ' + x.text.slice(0, 50); continue; }
     g = null;
     if (x.k === 'me') { { const p = pend.find(p => p.mid === x.mid) || (into === $('msgs') && !x.mid && pend.find(p => p.chat === S.chat && p.text && flat(x.text).startsWith(flat(p.text)))); if (p) { p.node.remove(); p.sub.remove(); pend = pend.filter(q => q !== p); saveP(); } } into.append(el('div', 'me', x.text)); }
@@ -79,19 +80,20 @@ function header() {
   say(S.busy ? 'Connected · working' : 'Connected · ready', 'ok'); $('busy').hidden = !S.busy;
 }
 function choices(a) {   // the buttons the chat waits on, as the app shows them
+  if (S.ask) a = S.ask;
   const box = $('ask'), key = JSON.stringify([a.choices, a.words]); if (box.key === key) return; box.key = key; box.textContent = ''; box.hidden = !a.choices?.length; document.body.classList.toggle('asking', !box.hidden); if (box.hidden) return;
   for (const w of (a.words || []).slice(-4)) box.append(el('p', '', w));
-  for (const [i, n] of a.choices.entries()) { const [main, more] = (a.labels?.[i] || n).split('\n'), b = el('button'), t = el('span', '', main); b.append(t); if (more) b.append(el('small', '', more)); b.onclick = async () => { for (const x of box.querySelectorAll('button')) x.disabled = true; t.textContent = main + ' …'; let r; try { r = await call('press', { chat: S.chat, name: n }, null, 90000); } catch { r = { error: 'No answer from the PC. Check the chat before trying again.' }; } box.key = ''; if (r.error) { box.append(el('p', '', r.error)); for (const x of box.querySelectorAll('button')) x.disabled = false; t.textContent = main; } else choices(r); }; box.append(b); }
+  for (const [i, n] of a.choices.entries()) { const [main, more] = (a.labels?.[i] || n).split('\n'), b = el('button'), t = el('span', '', main); b.append(t); if (more) b.append(el('small', '', more)); b.onclick = async () => { for (const x of box.querySelectorAll('button')) x.disabled = true; t.textContent = main + ' …'; let r; try { r = await call('press', { chat: S.chat, name: n }, null, 90000); } catch { r = { error: 'No answer from the PC. Check the chat before trying again.' }; } box.key = ''; if (r.error) { box.append(el('p', '', r.error)); for (const x of box.querySelectorAll('button')) x.disabled = false; t.textContent = main; } else { S.ask = null; choices(r); } }; box.append(b); }
 }
 $('stop').onclick = async () => { const b = $('stop'); b.disabled = true; b.textContent = 'Stopping…'; try { await call('press', { chat: S.chat, name: 'Stop' }, null, 90000); } catch {} b.disabled = false; b.textContent = 'Stop'; };
-function fresh() { run++; abort?.abort(); S = { ...S, chat: 'new', off: null, sig: '', busy: false }; $('msgs').textContent = ''; group = null; choices({}); $('older').hidden = true; $('busy').hidden = true; $('sheet').hidden = true; $('title').textContent = 'New chat'; say('Starts in the folder the app used last'); T.focus(); }
+function fresh() { run++; abort?.abort(); S = { ...S, chat: 'new', off: null, sig: '', busy: false, ask: null }; $('msgs').textContent = ''; group = null; choices({}); $('older').hidden = true; $('busy').hidden = true; $('sheet').hidden = true; $('title').textContent = 'New chat'; say('Starts in the folder the app used last'); T.focus(); }
 async function loop() {
   if (S.chat === 'new') return;
   const me = ++run; abort?.abort(); let fails = 0;
   while (me === run) {
     abort = new AbortController();
     try {
-      const a = await call('poll', { chat: S.chat, off: S.off, sig: S.sig, busy: S.busy, see: !document.hidden, pend: pend.map(p => p.mid) }, abort.signal); if (me !== run) return; fails = 0;
+      const a = await call('poll', { chat: S.chat, off: S.off, sig: S.sig, busy: S.busy, see: !document.hidden && !S.ask, pend: pend.map(p => p.mid) }, abort.signal); if (me !== run) return; fails = 0;
       const stick = near() || a.fresh; S.chats = a.chats || []; S.sig = a.sig;
       if (a.fresh) { $('msgs').textContent = ''; group = null; S.chat = a.chat; S.from = a.from; $('older').hidden = !a.from; }
       S.off = a.off; if (a.busy != null) S.busy = a.busy; draw(a.items || [], $('msgs'));
@@ -104,7 +106,7 @@ async function loop() {
     }
   }
 }
-function open(id) { S = { ...S, chat: id, off: null, sig: '', from: 0, busy: false }; choices({}); store.set('pc-chat', id); $('msgs').textContent = ''; group = null; $('sheet').hidden = true; say('Opening…'); loop(); }
+function open(id) { S = { ...S, chat: id, off: null, sig: '', from: 0, busy: false, ask: null }; choices({}); store.set('pc-chat', id); $('msgs').textContent = ''; group = null; $('sheet').hidden = true; say('Opening…'); loop(); }
 $('older').onclick = async () => { const b = $('older'); b.disabled = true; try { const a = await call('older', { chat: S.chat, from: S.from }), f = el('div'), h = log.scrollHeight; f.style.display = 'contents'; draw(a.items, f); $('msgs').prepend(f); S.from = a.from; b.hidden = !a.from; log.scrollTop += log.scrollHeight - h; } catch {} b.disabled = false; };
 $('pick').onclick = () => {
   const box = $('chats'); box.textContent = ''; const sec = (t, f) => { const l = S.chats.filter(f); if (!l.length) return; box.append(el('h4', '', t)); for (const c of l) { const b = el('button', c.id === S.chat ? 'on' : '', c.title); b.append(el('small', '', ago(c.last))); b.onclick = () => open(c.id); box.append(b); } };
