@@ -5,7 +5,7 @@ const el = (t, c, x) => { const e = document.createElement(t); if (c) e.classNam
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 // The key stays after the # in the link: browsers never send that part to any server.
 let raw = (/#k=([\w-]{43})/.exec(location.hash) || [])[1] || store.get('pc-key'); if (raw) { store.set('pc-key', raw); if (!location.hash) history.replaceState(null, '', '#k=' + raw); }
-let box, topic, where = store.get('pc-url'), skew = 0, S = { chat: null, follow: true, off: null, sig: '', from: 0, busy: false, chats: [] }, pend = [], pics = [], run = 0, abort, group;
+let box, topic, where = store.get('pc-url'), skew = 0, S = { chat: null, off: null, sig: '', from: 0, busy: false, chats: [] }, pend = [], pics = [], run = 0, abort, group;
 
 async function keys() {
   const k = await crypto.subtle.importKey('raw', un64(raw.replace(/-/g, '+').replace(/_/g, '/') + '='), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), sub = async n => new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(n)));
@@ -70,9 +70,8 @@ const say = (t, c) => { $('state').textContent = t; $('state').className = c || 
 const saveP = () => store.set('pc-pend', JSON.stringify(pend.map(({ mid, chat, text }) => ({ mid, chat, text }))));
 function showP(p) { p.node = el('div', 'me', p.text + (p.n ? (p.text ? '\n' : '') + `[${p.n} picture${p.n > 1 ? 's' : ''}]` : '')); p.sub = el('div', 'sub', p.state || 'Sending…'); $('msgs').append(p.node, p.sub); group = null; }
 function header() {
-  const c = S.chats.find(c => c.id === S.chat); if (!c) return; $('title').textContent = (c.latest ? 'Lead · ' : '') + c.title;
-  $('text').disabled = !c.talk; $('text').placeholder = c.talk ? 'Message' : 'Read only. Pin this chat on the PC to talk to it.';
-  say(c.talk ? (S.busy ? 'Connected · working' : c.live ? 'Connected · ready' : 'Connected · asleep, it reads your message at its next turn') : 'Connected · read only', 'ok'); $('busy').hidden = !S.busy;
+  const c = S.chats.find(c => c.id === S.chat); if (!c) return; $('title').textContent = c.title;
+  say(!c.live ? 'Connected · this chat is asleep, it gets messages at its next turn' : S.busy ? 'Connected · working' : 'Connected · ready', 'ok'); $('busy').hidden = !S.busy;
 }
 async function loop() {
   const me = ++run; abort?.abort(); let fails = 0;
@@ -81,7 +80,6 @@ async function loop() {
     try {
       const a = await call('poll', { chat: S.chat, off: S.off, sig: S.sig, pend: pend.map(p => p.mid) }, abort.signal); if (me !== run) return; fails = 0;
       const stick = near() || a.fresh; S.chats = a.chats || []; S.sig = a.sig;
-      if (S.follow) { const l = S.chats.find(c => c.latest); if (l && l.id !== a.chat) { open(l.id, true); return; } }
       if (a.fresh) { $('msgs').textContent = ''; group = null; S.chat = a.chat; S.from = a.from; $('older').hidden = !a.from; }
       S.off = a.off; if (a.busy != null) S.busy = a.busy; draw(a.items || [], $('msgs'));
       if (a.fresh) for (const p of pend.filter(p => p.chat === S.chat)) showP(p);
@@ -93,11 +91,11 @@ async function loop() {
     }
   }
 }
-function open(id, follow) { S = { ...S, chat: id, follow: !!follow, off: null, sig: '', from: 0, busy: false }; store.set('pc-chat', follow ? '' : id); $('msgs').textContent = ''; group = null; $('sheet').hidden = true; say('Opening…'); loop(); }
+function open(id) { S = { ...S, chat: id, off: null, sig: '', from: 0, busy: false }; store.set('pc-chat', id); $('msgs').textContent = ''; group = null; $('sheet').hidden = true; say('Opening…'); loop(); }
 $('older').onclick = async () => { const b = $('older'); b.disabled = true; try { const a = await call('older', { chat: S.chat, from: S.from }), f = el('div'), h = log.scrollHeight; f.style.display = 'contents'; draw(a.items, f); $('msgs').prepend(f); S.from = a.from; b.hidden = !a.from; log.scrollTop += log.scrollHeight - h; } catch {} b.disabled = false; };
 $('pick').onclick = () => {
-  const box = $('chats'); box.textContent = ''; const sec = (t, f) => { const l = S.chats.filter(f); if (!l.length) return; box.append(el('h4', '', t)); for (const c of l) { const b = el('button', c.id === S.chat ? 'on' : '', c.title); b.append(el('small', '', c.live ? 'Ready' : c.talk ? 'Asleep or starting' : ago(c.last))); b.onclick = () => open(c.id, c.latest); box.append(b); } };
-  sec('Latest lead', c => c.latest); sec('Other leads and pinned chats', c => c.talk && !c.latest); sec('Read only', c => !c.talk); $('sheet').hidden = false;
+  const box = $('chats'); box.textContent = ''; const sec = (t, f) => { const l = S.chats.filter(f); if (!l.length) return; box.append(el('h4', '', t)); for (const c of l) { const b = el('button', c.id === S.chat ? 'on' : '', c.title); b.append(el('small', '', (c.live ? 'Ready · ' : 'Asleep · ') + ago(c.last))); b.onclick = () => open(c.id); box.append(b); } };
+  sec('Pinned', c => c.group === 2); sec('Opened lately', c => c.group === 1); sec('Other chats', c => !c.group); $('sheet').hidden = false;
 };
 const ago = t => { const m = Math.round((Date.now() + skew - t) / 6e4); return m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; };
 $('sheet').onclick = e => { if (e.target === $('sheet')) $('sheet').hidden = true; };
@@ -106,12 +104,12 @@ async function push(p) {
   for (let n = 0; ; n++) try { const a = await call('send', { chat: p.chat, mid: p.mid, text: p.text, pics: p.pics }, null, 60000); if (a.error) { p.state = a.error; p.sub.className = 'sub bad'; pend = pend.filter(q => q !== p); saveP(); } else { p.state = a.live ? 'Delivered' : 'On the PC, waiting for the chat’s next turn'; p.pics = null; if (a.live) S.busy = true, $('busy').hidden = false; } p.sub.textContent = p.state; return; }
   catch { p.sub.textContent = 'Not sent yet, trying again…'; try { await find(); } catch {} await new Promise(r => setTimeout(r, Math.min(2000 * (n + 1), 10000))); }
 }
-$('send').onclick = () => { const text = T.value.trim(); if ((!text && !pics.length) || !S.chat || T.disabled) return; const p = { mid: crypto.randomUUID(), chat: S.chat, text, pics: pics.map(x => x.data), n: pics.length }; pend.push(p); saveP(); showP(p); bottom(); T.value = ''; store.set('pc-draft', ''); pics = []; $('pics').textContent = ''; fit(); push(p); };
+$('send').onclick = () => { const text = T.value.trim(); if ((!text && !pics.length) || !S.chat) return; const p = { mid: crypto.randomUUID(), chat: S.chat, text, pics: pics.map(x => x.data), n: pics.length }; pend.push(p); saveP(); showP(p); bottom(); T.value = ''; store.set('pc-draft', ''); pics = []; $('pics').textContent = ''; fit(); push(p); };
 T.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('send').click(); });
 $('file').onchange = async e => { for (const f of [...e.target.files].slice(0, 4 - pics.length)) try { const b = await createImageBitmap(f), k = Math.min(1, 1600 / Math.max(b.width, b.height)), c = el('canvas'); c.width = b.width * k; c.height = b.height * k; c.getContext('2d').drawImage(b, 0, 0, c.width, c.height); const u = c.toDataURL('image/jpeg', .85); pics.push({ data: u.split(',')[1] }); const i = el('img'); i.src = u; i.alt = 'Picture to send'; $('pics').append(i); } catch {} e.target.value = ''; fit(); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden && box) loop(); else if (document.hidden) { run++; abort?.abort(); } }); addEventListener('online', () => box && loop());
 (async () => {
   if (!raw) { say('This link is missing its key. Scan the code on the PC again.', 'bad'); return; }
   T.value = store.get('pc-draft') || ''; fit(); await keys(); try { pend = JSON.parse(store.get('pc-pend') || '[]'); } catch {}
-  for (const p of pend) p.state = 'Delivered'; const last = store.get('pc-chat'); if (last) S.chat = last, S.follow = false; loop();
+  for (const p of pend) p.state = 'Delivered'; const last = store.get('pc-chat'); if (last) S.chat = last; loop();
 })();
